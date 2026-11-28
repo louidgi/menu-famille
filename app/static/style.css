@@ -535,3 +535,27 @@ button.fav[aria-pressed=true] {
     padding-top: 1rem;
     border-top: 1px solid var(--line)
 }
+
+details.help {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: .2rem .9rem;
+    margin: .5rem 0
+}
+details.help summary {
+    cursor: pointer;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: 1.05rem
+}
+details.help ul {
+    padding-left: 1.2rem;
+    margin: .3rem 0 .8rem
+}
+details.help li {
+    margin: .35rem 0
+}

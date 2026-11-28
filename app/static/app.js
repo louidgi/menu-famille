@@ -474,6 +474,7 @@ function addForm(qtyLabel, names, onSubmit) {
 }
 
 const SETTINGS_PAGES = [
+  ['aide', 'Mode d\'emploi', 'Menus, recettes, courses, stock'],
   ['famille', 'Famille', 'Adultes, enfants, portions'],
   ['planning', 'Planning', 'Repas à planifier, budget, jours chargés, poisson'],
   ['stock', 'Stock à la maison', 'Quantités, ajout direct'],
@@ -483,7 +484,7 @@ const SETTINGS_PAGES = [
   ['donnees', 'Données et compte', 'Sauvegarde, déconnexion'],
 ];
 async function viewSettings(page) {
-  const v = { famille: setFamily, planning: setPlanning, stock: setStock, recurrents: setRecurrents, catalogue: setCatalog, refuses: setRefused, donnees: setData }[page];
+  const v = { aide: setHelp, famille: setFamily, planning: setPlanning, stock: setStock, recurrents: setRecurrents, catalogue: setCatalog, refuses: setRefused, donnees: setData }[page];
   if (!v) return settingsHub();
   return [h('p', {}, h('a', { href: '#/reglages' }, '← Réglages')), await v()];
 }
@@ -492,6 +493,36 @@ async function settingsHub() {
   return [h('h1', {}, 'Réglages'), h('div', { class: 'navlist' }, SETTINGS_PAGES.map(([k, t, d]) =>
     h('a', { class: 'navrow', href: '#/reglages/' + k }, h('span', { class: 'grow' }, h('strong', {}, t), h('span', { class: 'small muted blk' }, d)),
       k === 'catalogue' && nv ? h('span', { class: 'badge' }, nv + ' à vérifier') : null, h('span', { class: 'muted', 'aria-hidden': 'true' }, '›'))))];
+}
+
+const HELP = [
+  ['Les menus', [
+    'L\'application propose les repas des jours à venir (nombre de jours et repas concernés : Réglages › Planning). Touchez le titre d\'un repas pour voir la recette, avec les quantités calculées pour votre famille.',
+    '🔒 verrouille un repas : il ne change plus, ni avec « Régénérer » ni quand vous modifiez un autre repas.',
+    '⋯ › Changer ce repas : choisissez la raison. Un ingrédient refusé est mémorisé pour tous les menus suivants (retirez-le dans Réglages › Ingrédients refusés). « Trop cher » ne vaut que pour ce remplacement. « Autre envie » tire simplement une autre recette.',
+    'La case « Régénérer les repas suivants » réajuste les repas non verrouillés qui suivent, pour garder des menus variés. Un jour poisson propose aussi « Sans poisson ».',
+    '⋯ › Absent : le repas sort du planning et de la liste de courses ; « Remettre un repas » le rétablit.',
+    '« Régénérer » (en haut) refait tout le planning, sauf les repas verrouillés et les absences.',
+    'Le coût affiché est une estimation à partir des prix du catalogue, pas des prix de magasin.']],
+  ['La liste de courses', [
+    'La liste = ce qu\'il faut pour les repas prévus, moins ce que vous avez déjà en stock, arrondi au paquet. Le sel, l\'huile, la farine… (produits « de base ») n\'y figurent jamais : utilisez « Ajouter un article » quand il en reste peu.',
+    '✓ = acheté, avec la quantité proposée. ↺ annule l\'achat.',
+    '⋯ › Acheté en autre quantité : le surplus va en stock et servira aux repas suivants. « Déjà à la maison » et « Retirer de la liste » masquent l\'article ; un retiré réapparaît si le besoin augmente.',
+    'Réglages › Planning › « Courses : seulement les repas verrouillés » limite la liste aux repas que vous avez verrouillés.',
+    'Hors ligne (au supermarché), vos coches sont mémorisées puis envoyées au retour du réseau.',
+    'Un article marqué « à vérifier » n\'est pas reconnu : réglez son rayon et son conditionnement dans Réglages › Catalogue.']],
+  ['Les recettes', [
+    'Ajouter : collez l\'adresse d\'une page de recette, ou le code source de la page si le site bloque l\'import, ou saisissez à la main. Relisez toujours les ingrédients avant d\'enregistrer.',
+    '★ Favori, « On aime » et « On aime moins » influencent les choix du planificateur.',
+    'Supprimer une recette la retire des menus futurs ; l\'historique reste cohérent.']],
+  ['Stock et produits récurrents', [
+    'Le stock monte avec vos achats et baisse quand les repas passent. S\'il ne correspond plus à la réalité, corrigez-le dans Réglages › Stock.',
+    'Produits récurrents (lait, café, céréales…) : indiquez la consommation par semaine ; le stock baisse chaque jour et l\'article revient dans la liste quand il manque. L\'estimation d\'après vos achats est un ordre de grandeur, jamais appliquée seule.']],
+];
+
+async function setHelp() {
+  return [h('h1', {}, 'Mode d\'emploi'), HELP.map(([t, items], i) =>
+    h('details', { class: 'help', open: i === 0 }, h('summary', {}, t), h('ul', {}, items.map(x => h('li', {}, x)))))];
 }
 
 async function setFamily() {
