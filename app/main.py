@@ -284,10 +284,20 @@ def recipe_delete(rid: int, conn=db_dep):
 
 @api.post("/recipes/{rid}/rate")
 def recipe_rate(rid: int, body: dict[str, Any], conn=db_dep):
-    rating = max(-1, min(1, int(body.get("rating", 0))))
-    conn.execute("UPDATE recipes SET rating=?, favorite=? WHERE id=?", (rating, int(bool(body.get("favorite"))), rid))
-    conn.commit()
-    return {"ok": True}
+    if not conn.execute("SELECT 1 FROM recipes WHERE id=? AND archived=0", (rid,)).fetchone():
+        raise HTTPException(404, "Recette introuvable")
+    sets: dict[str, int] = {}
+    try:
+        if "rating" in body:
+            sets["rating"] = max(-1, min(1, int(body["rating"])))
+        if "favorite" in body:
+            sets["favorite"] = int(bool(body["favorite"]))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Note invalide")
+    if sets:  # seuls les champs envoyés sont modifiés
+        conn.execute(f"UPDATE recipes SET {','.join(k + '=?' for k in sets)} WHERE id=?", (*sets.values(), rid))
+        conn.commit()
+    return {"ok": True, **sets}
 
 
 # ---------- ingrédients refusés, catalogue, stock ----------

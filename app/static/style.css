@@ -491,3 +491,47 @@ body.sb main {
 body.sb #toast {
     bottom: calc(140px + env(safe-area-inset-bottom))
 }
+.rate {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: .8rem .9rem;
+    margin: 1.2rem 0
+}
+.rate h3 {
+    margin-bottom: .5rem
+}
+.seg {
+    display: flex;
+    margin-bottom: .6rem
+}
+.seg button {
+    flex: 1;
+    border-radius: 0;
+    margin-left: -1px
+}
+.seg button:first-child {
+    border-radius: 8px 0 0 8px;
+    margin-left: 0
+}
+.seg button:last-child {
+    border-radius: 0 8px 8px 0
+}
+.seg button[aria-pressed=true] {
+    background: var(--herb);
+    border-color: var(--herb);
+    color: var(--tile);
+    font-weight: 600;
+    position: relative
+}
+button.fav[aria-pressed=true] {
+    background: color-mix(in srgb, var(--lemon) 25%, transparent);
+    border-color: var(--lemon)
+}
+.actions {
+    display: flex;
+    gap: .6rem;
+    margin-top: 2rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line)
+}

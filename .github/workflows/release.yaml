@@ -1,41 +1,65 @@
 name: Release
 on:
+    pull_request:
+        types: [closed]
+        branches: [main]
     workflow_dispatch:
         inputs:
             bump:
-                description: Type d'incrément
+                description: Type d'incrément (déclenchement manuel seulement)
                 type: choice
                 options: [patch, minor, major]
                 default: patch
 permissions:
     contents: write   # créer la release et le tag
-    actions: write    # relancer publish.yaml (voir plus bas)
+    actions: write    # relancer publish.yaml
+concurrency:
+    group: release
 jobs:
     release:
-        if: github.ref == 'refs/heads/main'
+        if: >-
+            (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+            (github.event.pull_request.merged == true && startsWith(github.event.pull_request.title, 'v'))
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
             - uses: actions/checkout@v7
               with:
+                  ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
                   fetch-depth: 0
-            - name: Calculer la version
+            - name: Déterminer la version
               id: v
               env:
+                  EVENT: ${{ github.event_name }}
                   BUMP: ${{ inputs.bump }}
+                  PR_TITLE: ${{ github.event.pull_request.title }}
               run: |
                 last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.0.0)
-                IFS=. read -r M m p <<< "${last#v}"
-                case "$BUMP" in
-                  major) M=$((M+1)); m=0; p=0 ;;
-                  minor) m=$((m+1)); p=0 ;;
-                  *) p=$((p+1)) ;;
-                esac
-                echo "tag=v$M.$m.$p" >> "$GITHUB_OUTPUT"
+                if [ "$EVENT" = pull_request ]; then
+                  if ! [[ "$PR_TITLE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                    echo "Le titre de la PR n'est pas une version : rien à publier."; exit 0
+                  fi
+                  tag="$PR_TITLE"
+                else
+                  IFS=. read -r M m p <<< "${last#v}"
+                  case "$BUMP" in
+                    major) M=$((M+1)); m=0; p=0 ;;
+                    minor) m=$((m+1)); p=0 ;;
+                    *) p=$((p+1)) ;;
+                  esac
+                  tag="v$M.$m.$p"
+                fi
+                newest=$(printf '%s\n%s\n' "${last#v}" "${tag#v}" | sort -V | tail -1)
+                if [ "$tag" = "$last" ] || [ "$newest" != "${tag#v}" ]; then
+                  echo "::error::$tag n'est pas postérieure à $last"; exit 1
+                fi
+                echo "tag=$tag" >> "$GITHUB_OUTPUT"
             - name: Créer la release et lancer la publication de l'image
+              if: steps.v.outputs.tag != ''
               env:
                   GH_TOKEN: ${{ github.token }}
                   TAG: ${{ steps.v.outputs.tag }}
+                  TARGET: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
               run: |
-                gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+                gh release create "$TAG" --target "$TARGET" --title "$TAG" --generate-notes
                 gh workflow run publish.yaml --ref "$TAG"

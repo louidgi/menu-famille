@@ -283,6 +283,26 @@ async function recipeForm(draft, existingId) {
       state.names = []; toast('Recette enregistrée'); location.hash = '#/recette/' + r.id;
     }) }, 'Enregistrer')));
 }
+
+function ratingBlock(id, r) {
+  let rating = r.rating, fav = !!r.favorite;
+  const CHOICES = [[1, 'On aime'], [0, 'Neutre'], [-1, 'On aime moins']];
+  const btns = CHOICES.map(([v, label]) => h('button', { type: 'button', onclick: guard(async () => {
+    await post(`/recipes/${id}/rate`, { rating: v }); rating = v; paint();
+  }) }, label));
+  const star = h('button', { type: 'button', class: 'fav', onclick: guard(async () => {
+    await post(`/recipes/${id}/rate`, { favorite: !fav }); fav = !fav; paint();
+  }) });
+  const paint = () => {
+    CHOICES.forEach(([v], i) => btns[i].setAttribute('aria-pressed', String(v === rating)));
+    star.setAttribute('aria-pressed', String(fav));
+    star.textContent = fav ? '★ Favori' : '☆ Favori';
+  };
+  paint();
+  return h('section', { class: 'rate' }, h('h3', {}, 'Votre avis'),
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Note de la recette' }, btns), star);
+}
+
 async function viewRecipe(id) {
   const r = await api('/recipes/' + id);
   const wakePref = lsGet(WAKE_KEY, true);
@@ -291,7 +311,6 @@ async function viewRecipe(id) {
     h('input', { type: 'checkbox', checked: wakePref, onchange: e => { lsSet(WAKE_KEY, e.target.checked); wakeWanted = e.target.checked; wakeSync(); } }),
     'Garder l\'écran allumé') : null;
   const src = r.source_url && safeUrl(r.source_url);
-  const rate = (rating, favorite) => guard(async () => { await post(`/recipes/${id}/rate`, { rating, favorite }); toast('Noté'); refresh(); });
   return [h('p', {}, h('button', { class: 'link', onclick: () => history.back() }, '← Retour')), h('h1', {}, r.title),
     h('p', { class: 'muted' }, [r.prep_min ? `préparation ${r.prep_min} min` : null, r.cook_min ? `cuisson ${r.cook_min} min` : null, PROT[r.protein], `≈ ${euro(r.cost)} pour la famille`].filter(Boolean).join(' · ')),
     h('h3', {}, `Ingrédients pour la famille (${String(r.family_portions).replace('.', ',')} portions d'adulte)`),
@@ -300,8 +319,9 @@ async function viewRecipe(id) {
     h('h3', { style: 'margin-top:1rem' }, 'Préparation'), h('p', { class: 'small muted' }, 'Touchez une étape pour la barrer.'),
     h('ol', { class: 'steps' }, r.steps.map(s => h('li', { onclick: ev => ev.currentTarget.classList.toggle('done') }, s))),
     src ? h('p', {}, 'Recette d\'origine : ', h('a', { href: src, target: '_blank', rel: 'noopener noreferrer' }, new URL(src).hostname)) : null,
-    h('p', { class: 'row', style: 'flex-wrap:wrap' }, h('button', { onclick: rate(1, true) }, '★ Favori'), h('button', { onclick: rate(1, false) }, 'On aime'), h('button', { onclick: rate(0, false) }, 'Neutre'), h('button', { onclick: rate(-1, false) }, 'On aime moins')),
-    h('p', { class: 'row' }, h('button', { onclick: () => recipeForm({ ...r, prep_min: r.prep_min, cook_min: r.cook_min, steps: r.steps, ingredients: r.ingredients.map(i => ({ raw: i.raw, ingredient: i.ingredient })) }, id) }, 'Modifier'),
+        ratingBlock(id, r),
+    h('div', { class: 'actions' },
+      h('button', { onclick: () => recipeForm({ ...r, prep_min: r.prep_min, cook_min: r.cook_min, steps: r.steps, ingredients: r.ingredients.map(i => ({ raw: i.raw, ingredient: i.ingredient })) }, id) }, 'Modifier'),
       h('button', { class: 'danger', onclick: guard(async () => { if (confirm('Supprimer cette recette ? Elle disparaîtra des futurs menus.')) { await api('/recipes/' + id, { method: 'DELETE' }); location.hash = '#/recettes'; } }) }, 'Supprimer'))];
 }
 
