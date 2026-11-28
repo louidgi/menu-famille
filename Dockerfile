@@ -4,6 +4,10 @@ WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
  && useradd --system --uid 10001 app && mkdir /data && chown app /data
+ARG APP_VERSION=""
+ARG APP_BUILD=""
+ARG SOURCE_URL=""
+ENV APP_VERSION=$APP_VERSION APP_BUILD=$APP_BUILD SOURCE_URL=$SOURCE_URL
 COPY app ./app
 USER app
 VOLUME /data

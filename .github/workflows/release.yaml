@@ -1,0 +1,41 @@
+name: Release
+on:
+    workflow_dispatch:
+        inputs:
+            bump:
+                description: Type d'incrément
+                type: choice
+                options: [patch, minor, major]
+                default: patch
+permissions:
+    contents: write   # créer la release et le tag
+    actions: write    # relancer publish.yaml (voir plus bas)
+jobs:
+    release:
+        if: github.ref == 'refs/heads/main'
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+            - name: Calculer la version
+              id: v
+              env:
+                  BUMP: ${{ inputs.bump }}
+              run: |
+                last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.0.0)
+                IFS=. read -r M m p <<< "${last#v}"
+                case "$BUMP" in
+                  major) M=$((M+1)); m=0; p=0 ;;
+                  minor) m=$((m+1)); p=0 ;;
+                  *) p=$((p+1)) ;;
+                esac
+                echo "tag=v$M.$m.$p" >> "$GITHUB_OUTPUT"
+            - name: Créer la release et lancer la publication de l'image
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  TAG: ${{ steps.v.outputs.tag }}
+              run: |
+                gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --generate-notes
+                gh workflow run publish.yaml --ref "$TAG"

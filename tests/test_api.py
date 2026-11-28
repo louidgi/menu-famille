@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import pytest
+import requests
 from fastapi.testclient import TestClient
-from app import config, importer
+from app import config, db, importer, updates
 
 
 @pytest.fixture
@@ -141,3 +142,46 @@ def test_recurrents_ajout_retrait_et_suppression_d_ingredient(client):
     assert client.delete("/api/ingredients/blédine").status_code == 200       # inutilisé, pas du catalogue de départ
     assert client.delete("/api/ingredients/oignon").status_code == 400        # utilisé par des recettes
     assert client.delete("/api/ingredients/papier toilette").status_code == 400   # catalogue de départ
+
+def test_a_propos_protege_et_coherent(client):
+    assert client.get("/api/about").status_code == 401
+    login(client)
+    d = client.get("/api/about").json()
+    assert d["version"] and d["schema"] == len(db.MIGRATIONS) and d["python"]
+
+class _R:
+    ok = True
+    def __init__(self, tag="v1.1.0", url="https://github.com/louidgi/menu-famille/releases/tag/v1.1.0"):
+        self.tag, self.url = tag, url
+    def json(self):
+        return {"tag_name": self.tag, "html_url": self.url}
+
+
+def _setup(monkeypatch, version, resp):
+    monkeypatch.setenv("SOURCE_URL", "https://github.com/louidgi/menu-famille")
+    monkeypatch.setattr(updates, "__version__", version)
+    monkeypatch.setitem(updates._CACHE, "until", 0.0)
+    if isinstance(resp, Exception):
+        def boom(*a, **k): raise resp
+        monkeypatch.setattr(updates.requests, "get", boom)
+    else:
+        monkeypatch.setattr(updates.requests, "get", lambda *a, **k: resp)
+
+
+def test_mise_a_jour_detectee(monkeypatch):
+    _setup(monkeypatch, "1.0.0", _R())
+    assert updates.update_info()["tag"] == "v1.1.0"
+
+
+def test_pas_de_mise_a_jour_si_a_jour_ou_en_dev(monkeypatch):
+    _setup(monkeypatch, "1.1.0", _R())
+    assert updates.update_info() is None
+    _setup(monkeypatch, "dev", _R())
+    assert updates.update_info() is None
+
+
+def test_echec_reseau_silencieux_et_url_suspecte_refusee(monkeypatch):
+    _setup(monkeypatch, "1.0.0", requests.ConnectionError())
+    assert updates.update_info() is None
+    _setup(monkeypatch, "1.0.0", _R(url="https://evil.example/x"))
+    assert updates.update_info() is None
