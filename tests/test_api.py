@@ -143,11 +143,13 @@ def test_recurrents_ajout_retrait_et_suppression_d_ingredient(client):
     assert client.delete("/api/ingredients/oignon").status_code == 400        # utilisé par des recettes
     assert client.delete("/api/ingredients/papier toilette").status_code == 400   # catalogue de départ
 
+
 def test_a_propos_protege_et_coherent(client):
     assert client.get("/api/about").status_code == 401
     login(client)
     d = client.get("/api/about").json()
     assert d["version"] and d["schema"] == len(db.MIGRATIONS) and d["python"]
+
 
 class _R:
     ok = True
@@ -185,3 +187,17 @@ def test_echec_reseau_silencieux_et_url_suspecte_refusee(monkeypatch):
     assert updates.update_info() is None
     _setup(monkeypatch, "1.0.0", _R(url="https://evil.example/x"))
     assert updates.update_info() is None
+
+
+def test_note_et_favori_sont_independants(client):
+    login(client)
+    rid = client.get("/api/recipes").json()[0]["id"]
+    url = f"/api/recipes/{rid}/rate"
+    client.post(url, json={"favorite": True})
+    client.post(url, json={"rating": -1})
+    r = client.get(f"/api/recipes/{rid}").json()
+    assert r["rating"] == -1 and r["favorite"] is True      # changer la note ne retire pas le favori
+    client.post(url, json={"rating": 99})
+    assert client.get(f"/api/recipes/{rid}").json()["rating"] == 1   # borné
+    assert client.post(url, json={"rating": "abc"}).status_code == 400
+    assert client.post("/api/recipes/9999/rate", json={"rating": 1}).status_code == 404
