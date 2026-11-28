@@ -602,9 +602,23 @@ async function setRefused() {
 }
 
 async function setData() {
+  const a = await api('/about').catch(() => null);   // hors ligne : la page reste utilisable
+  const src = a && a.source_url && safeUrl(a.source_url);
+  const line = (k, v) => v ? h('div', { class: 'between small' }, h('span', { class: 'muted' }, k), h('span', {}, v)) : null;
+  const upd = h('div', {});
+  api('/update').then(u => { if (u) put(upd, h('p', { class: 'card' }, 'Nouvelle version disponible : ',
+    h('a', { href: safeUrl(u.url), target: '_blank', rel: 'noopener noreferrer' }, u.tag))); }).catch(() => {});
   return [h('h1', {}, 'Données et compte'),
     h('p', {}, h('a', { class: 'btn', href: '/api/backup', style: 'display:inline-block;text-decoration:none;padding:.7rem 1rem;border:1px solid var(--line);border-radius:8px' }, 'Télécharger une sauvegarde')),
-    h('p', {}, h('button', { onclick: guard(async () => { await post('/logout'); navigator.serviceWorker?.controller?.postMessage('clear'); localStorage.removeItem(LS.shop); localStorage.removeItem(LS.queue); shop = null; showLogin(); }) }, 'Se déconnecter'))];
+    h('p', {}, h('button', { onclick: guard(async () => { await post('/logout'); navigator.serviceWorker?.controller?.postMessage('clear'); localStorage.removeItem(LS.shop); localStorage.removeItem(LS.queue); shop = null; showLogin(); }) }, 'Se déconnecter')),
+    h('h2', { style: 'margin-top:1.4rem' }, 'À propos'),
+    h('p', {}, 'Menus de la famille : planning des repas, recettes simplifiées, liste de courses qui suit le planning et stock à la maison. Auto-hébergé, vos données restent chez vous.'),
+    a ? h('div', { class: 'card' },
+      line('Version', a.version), line('Build', a.build ? a.build.slice(0, 7) : 'build local'),
+      line('Schéma de base', a.schema != null ? 'v' + a.schema : null), line('Import de recettes', a.scraper ? 'recipe-scrapers ' + a.scraper : null),
+      line('Python', a.python)) : upd, h('p', { class: 'muted small' }, 'Informations de version indisponibles hors ligne.'),
+    h('p', { class: 'small muted' }, 'Logiciel libre sous licence GNU AGPL-3.0 ou ultérieure, fourni sans garantie. ',
+      src ? ['Code source : ', h('a', { href: src, target: '_blank', rel: 'noopener noreferrer' }, new URL(src).hostname + new URL(src).pathname)] : 'Le code source est disponible auprès de la personne qui héberge cette instance.')];
 }
 
 // ---------- démarrage ----------
