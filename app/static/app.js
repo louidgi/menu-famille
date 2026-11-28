@@ -616,7 +616,9 @@ async function setData() {
     a ? h('div', { class: 'card' },
       line('Version', a.version), line('Build', a.build ? a.build.slice(0, 7) : 'build local'),
       line('Schéma de base', a.schema != null ? 'v' + a.schema : null), line('Import de recettes', a.scraper ? 'recipe-scrapers ' + a.scraper : null),
-      line('Python', a.python)) : upd, h('p', { class: 'muted small' }, 'Informations de version indisponibles hors ligne.'),
+      line('Python', a.python))
+      : h('p', { class: 'muted small' }, 'Informations de version indisponibles hors ligne.'),
+    upd,
     h('p', { class: 'small muted' }, 'Logiciel libre sous licence GNU AGPL-3.0 ou ultérieure, fourni sans garantie. ',
       src ? ['Code source : ', h('a', { href: src, target: '_blank', rel: 'noopener noreferrer' }, new URL(src).hostname + new URL(src).pathname)] : 'Le code source est disponible auprès de la personne qui héberge cette instance.')];
 }

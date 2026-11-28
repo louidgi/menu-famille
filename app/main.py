@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """API FastAPI + service des fichiers statiques de la PWA."""
-import asyncio, json, logging, os, shutil, sqlite3, tempfile, math
+import asyncio, json, logging, os, platform, shutil, sqlite3, tempfile, math
+from importlib import metadata
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -8,7 +9,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Respons
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from . import auth, config, db, importer, plan_service as PS, recipes as R, seed_recipes, shopping as SH, updates
+from . import __version__, auth, config, db, importer, plan_service as PS, recipes as R, seed_recipes, shopping as SH, updates
 from . import ingredients as I
 from .settings import family_eq, get_settings, put_settings
 

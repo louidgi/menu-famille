@@ -2,7 +2,7 @@
 import pytest
 import requests
 from fastapi.testclient import TestClient
-from app import config, importer, updates
+from app import config, db, importer, updates
 
 
 @pytest.fixture
