@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Planning : lecture, génération, remplacement, absence, régénération des repas suivants."""
-import json, random
+import json
 from datetime import date, timedelta
-from . import config, planner as P, recipes as R, ingredients as I
-from .settings import get_settings, family_eq, busy_set
-from .shopping import process_past, add_stock
+
+from . import config
+from . import ingredients as I
+from . import planner as P
+from . import recipes as R
+from .settings import busy_set, family_eq, get_settings
+from .shopping import process_past
 
 WEEKDAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 
@@ -200,21 +204,24 @@ def set_recipe(conn, plan_id: int, recipe_id: int, regenerate_following: bool = 
     return {"regenerated": _regen_following(conn, _key(r), rng=rng) if regenerate_following else 0}
 
 
-def get_plan(conn, days: int | None = None) -> dict:
+def get_plan(conn, days: int | None = None, back: int = 0) -> dict:
+    """Planning à venir ; avec back > 0, ajoute les `back` jours précédents (lecture seule, sans coût)."""
     s = get_settings(conn)
     days = days or s["plan_days"]
     today = config.today()
     fam = family_eq(s)
     rows = conn.execute("SELECT p.*, r.title, r.protein, r.carb, r.prep_min, r.cook_min, r.image_url, r.source_type, "
-                        "r.rating, r.favorite, r.servings FROM plan p LEFT JOIN recipes r ON r.id=p.recipe_id "
-                        "WHERE p.day >= ? AND p.day <= ? ORDER BY p.day", (today.isoformat(),
-                                                                          (today + timedelta(days=days - 1)).isoformat())).fetchall()
+                        "r.rating, r.favorite, r.servings, r.archived FROM plan p LEFT JOIN recipes r ON r.id=p.recipe_id "
+                        "WHERE p.day >= ? AND p.day <= ? ORDER BY p.day",
+                        ((today - timedelta(days=back)).isoformat(),
+                         (today + timedelta(days=days - 1)).isoformat())).fetchall()
     costs = {}
     by_day: dict[str, list] = {}
     total = 0.0
     for p in rows:
+        past = p["day"] < today.isoformat()
         cost = None
-        if p["recipe_id"]:
+        if p["recipe_id"] and not past:      # pas de coût pour le passé : les prix actuels ne sont pas ceux d'alors
             if p["recipe_id"] not in costs:
                 costs[p["recipe_id"]] = R.est_cost(R.recipe_ingredients(conn, p["recipe_id"]), fam / p["servings"])
             cost = costs[p["recipe_id"]]
@@ -224,14 +231,16 @@ def get_plan(conn, days: int | None = None) -> dict:
             "cost": cost, "recipe": None if not p["recipe_id"] else {
                 "id": p["recipe_id"], "title": p["title"], "protein": p["protein"], "carb": p["carb"],
                 "minutes": (p["prep_min"] or 0) + (p["cook_min"] or 0), "image_url": p["image_url"],
-                "rating": p["rating"], "favorite": bool(p["favorite"])}})
+                "rating": p["rating"], "favorite": bool(p["favorite"]), "archived": bool(p["archived"])}})
     out_days = []
-    for i in range(days):
+    for i in range(-back, days):
         d = today + timedelta(days=i)
         ents = sorted(by_day.get(d.isoformat(), []), key=lambda e: P.SLOT_IDX[e["slot"]])
+        if i < 0 and not ents:               # jour passé sans rien d'enregistré : on ne l'affiche pas
+            continue
         used = {e["slot"] for e in ents}
-        out_days.append({"date": d.isoformat(), "weekday": WEEKDAYS[d.weekday()], "entries": ents,
-                         "free_slots": [x for x in ("lunch", "dinner") if x not in used]})
+        out_days.append({"date": d.isoformat(), "weekday": WEEKDAYS[d.weekday()], "entries": ents, "past": i < 0,
+                         "free_slots": [] if i < 0 else [x for x in ("lunch", "dinner") if x not in used]})
     budget = s.get("weekly_budget")
-    return {"days": out_days, "total_cost": round(total, 2),
+    return {"today": today.isoformat(), "days": out_days, "total_cost": round(total, 2),
             "budget": None if not budget else round(float(budget) * days / 7, 2)}

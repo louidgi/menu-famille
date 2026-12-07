@@ -1,16 +1,28 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """API FastAPI + service des fichiers statiques de la PWA."""
-import asyncio, json, logging, os, platform, shutil, sqlite3, tempfile, math
-from importlib import metadata
+import asyncio
+import json
+import logging
+import math
+import os
+import platform
+import sqlite3
+import tempfile
 from contextlib import asynccontextmanager
+from importlib import metadata
 from pathlib import Path
 from typing import Any
+
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from . import __version__, auth, config, db, importer, plan_service as PS, recipes as R, seed_recipes, shopping as SH, updates
+
+from . import __version__, auth, config, db, importer, seed_recipes, updates
 from . import ingredients as I
+from . import plan_service as PS
+from . import recipes as R
+from . import shopping as SH
 from .settings import family_eq, get_settings, put_settings
 
 log = logging.getLogger("menu")
@@ -163,11 +175,13 @@ class Slot(BaseModel):
 
 
 @api.get("/plan")
-def plan_get(days: int | None = None, conn=db_dep):
+def plan_get(days: int | None = None, back: int = 0, conn=db_dep):
     if days is not None and not 1 <= days <= 21:
         raise HTTPException(400, "days doit être entre 1 et 21")
+    if not 0 <= back <= 60:
+        raise HTTPException(400, "back doit être entre 0 et 60")
     PS.ensure_plan(conn, days)
-    return PS.get_plan(conn, days)
+    return PS.get_plan(conn, days, back)
 
 
 @api.post("/plan/generate")

@@ -99,7 +99,8 @@ async function route() {
     if (e.message === 'Non connecté') return;
     root.replaceChildren(h('p', {}, e instanceof Offline ? 'Hors ligne et rien en mémoire pour cet écran. Reconnectez-vous puis réessayez.' : e.message));
   }
-  window.scrollTo(0, 0);
+  const anchor = document.getElementById('menus-top');   // présent seulement sur Menus : l'historique reste au-dessus
+  if (anchor) anchor.scrollIntoView(); else window.scrollTo(0, 0);
 }
 let curHash = '', dirty = false, reverting = false;
 window.addEventListener('hashchange', () => {
@@ -125,19 +126,33 @@ function showLogin() {
 
 // ---------- menus ----------
 async function viewMenus() {
-  const [plan, settings] = await Promise.all([api('/plan'), api('/settings')]);
+  const [plan, settings] = await Promise.all([api('/plan?back=14'), api('/settings')]);
   state.settings = settings;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = plan.today;                       // date du serveur (fuseau Europe/Paris), pas celle du navigateur en UTC
+  const past = plan.days.filter(d => d.past), future = plan.days.filter(d => !d.past);
   const over = plan.budget && plan.total_cost > plan.budget;
-  const nLocked = plan.days.flatMap(d => d.entries).filter(e => e.locked && e.recipe).length;
-  const head = [h('div', { class: 'between' }, h('h1', {}, 'Menus'),
+  const nLocked = future.flatMap(d => d.entries).filter(e => e.locked && e.recipe).length;
+  const head = [h('div', { class: 'between', id: 'menus-top' }, h('h1', {}, 'Menus'),
     h('button', { onclick: guard(() => dialog((d, close) => { d.append(h('h3', {}, 'Régénérer le planning ?'), h('p', {}, 'Les repas verrouillés et les absences sont conservés, tous les autres sont retirés au hasard.'),
       h('menu', {}, closeBtn(close), h('button', { class: 'primary', onclick: guard(async () => { close(); await post('/plan/generate'); toast('Planning régénéré'); refresh(); }) }, 'Régénérer'))); })) }, 'Régénérer')),
     h('div', { class: 'bar' }, h('span', {}, 'Coût estimé des repas : '), h('strong', {}, euro(plan.total_cost)),
       plan.budget ? h('span', { class: over ? 'over' : 'muted' }, ` sur ${euro(plan.budget)} de budget`) : h('span', { class: 'muted small' }, ' (budget à régler dans Réglages)'),
       settings.shopping_locked_only ? h('div', { class: 'small muted' }, `${nLocked} repas verrouillé(s) alimentent la liste de courses.`) : null)];
-  return [...head, ...plan.days.map(d => dayBlock(d, d.date === today))];
+  return [past.length ? h('div', { class: 'history' }, h('h3', { class: 'muted' }, 'Jours précédents'), past.map(pastBlock)) : null,
+      ...head, ...future.map(d => dayBlock(d, d.date === today))];
 }
+
+function pastBlock(d) {
+  return h('section', { class: 'day past' },
+    h('header', {}, h('h2', {}, cap(d.weekday)), h('span', { class: 'muted' }, fmtDate(d.date))),
+    d.entries.map(e => h('div', { class: 'meal' }, h('div', { class: 'grow' },
+      h('div', { class: 'small muted' }, SLOT[e.slot]),
+      e.status === 'skipped' ? h('div', { class: 'absent' }, 'Absent')
+        : !e.recipe ? h('div', { class: 'muted' }, 'Aucune recette')
+        : e.recipe.archived ? h('span', { class: 'title' }, e.recipe.title)      // fiche supprimée : pas de lien (404)
+        : h('button', { class: 'title', onclick: () => { location.hash = '#/recette/' + e.recipe.id; } }, e.recipe.title)))));
+}
+
 function dayBlock(d, isToday) {
   return h('section', { class: 'day' + (isToday ? ' today' : '') },
     h('header', {}, h('h2', {}, cap(d.weekday)), h('span', { class: 'muted' }, fmtDate(d.date))),

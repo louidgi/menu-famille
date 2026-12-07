@@ -559,3 +559,7 @@ details.help ul {
 details.help li {
     margin: .35rem 0
 }
+
+#menus-top { scroll-margin-top: calc(14px + env(safe-area-inset-top)) }
+.day.past { opacity: .75; border-left-color: var(--line) }
+.history { margin-bottom: 1rem }
