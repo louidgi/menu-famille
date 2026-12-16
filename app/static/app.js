@@ -99,7 +99,8 @@ async function route() {
     if (e.message === 'Non connecté') return;
     root.replaceChildren(h('p', {}, e instanceof Offline ? 'Hors ligne et rien en mémoire pour cet écran. Reconnectez-vous puis réessayez.' : e.message));
   }
-  window.scrollTo(0, 0);
+  const anchor = document.getElementById('menus-top');   // présent seulement sur Menus : l'historique reste au-dessus
+  if (anchor) anchor.scrollIntoView(); else window.scrollTo(0, 0);
 }
 let curHash = '', dirty = false, reverting = false;
 window.addEventListener('hashchange', () => {
@@ -125,19 +126,33 @@ function showLogin() {
 
 // ---------- menus ----------
 async function viewMenus() {
-  const [plan, settings] = await Promise.all([api('/plan'), api('/settings')]);
+  const [plan, settings] = await Promise.all([api('/plan?back=14'), api('/settings')]);
   state.settings = settings;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = plan.today;                       // date du serveur (fuseau Europe/Paris), pas celle du navigateur en UTC
+  const past = plan.days.filter(d => d.past), future = plan.days.filter(d => !d.past);
   const over = plan.budget && plan.total_cost > plan.budget;
-  const nLocked = plan.days.flatMap(d => d.entries).filter(e => e.locked && e.recipe).length;
-  const head = [h('div', { class: 'between' }, h('h1', {}, 'Menus'),
+  const nLocked = future.flatMap(d => d.entries).filter(e => e.locked && e.recipe).length;
+  const head = [h('div', { class: 'between', id: 'menus-top' }, h('h1', {}, 'Menus'),
     h('button', { onclick: guard(() => dialog((d, close) => { d.append(h('h3', {}, 'Régénérer le planning ?'), h('p', {}, 'Les repas verrouillés et les absences sont conservés, tous les autres sont retirés au hasard.'),
       h('menu', {}, closeBtn(close), h('button', { class: 'primary', onclick: guard(async () => { close(); await post('/plan/generate'); toast('Planning régénéré'); refresh(); }) }, 'Régénérer'))); })) }, 'Régénérer')),
     h('div', { class: 'bar' }, h('span', {}, 'Coût estimé des repas : '), h('strong', {}, euro(plan.total_cost)),
       plan.budget ? h('span', { class: over ? 'over' : 'muted' }, ` sur ${euro(plan.budget)} de budget`) : h('span', { class: 'muted small' }, ' (budget à régler dans Réglages)'),
       settings.shopping_locked_only ? h('div', { class: 'small muted' }, `${nLocked} repas verrouillé(s) alimentent la liste de courses.`) : null)];
-  return [...head, ...plan.days.map(d => dayBlock(d, d.date === today))];
+  return [past.length ? h('div', { class: 'history' }, h('h3', { class: 'muted' }, 'Jours précédents'), past.map(pastBlock)) : null,
+      ...head, ...future.map(d => dayBlock(d, d.date === today))];
 }
+
+function pastBlock(d) {
+  return h('section', { class: 'day past' },
+    h('header', {}, h('h2', {}, cap(d.weekday)), h('span', { class: 'muted' }, fmtDate(d.date))),
+    d.entries.map(e => h('div', { class: 'meal' }, h('div', { class: 'grow' },
+      h('div', { class: 'small muted' }, SLOT[e.slot]),
+      e.status === 'skipped' ? h('div', { class: 'absent' }, 'Absent')
+        : !e.recipe ? h('div', { class: 'muted' }, 'Aucune recette')
+        : e.recipe.archived ? h('span', { class: 'title' }, e.recipe.title)      // fiche supprimée : pas de lien (404)
+        : h('button', { class: 'title', onclick: () => { location.hash = '#/recette/' + e.recipe.id; } }, e.recipe.title)))));
+}
+
 function dayBlock(d, isToday) {
   return h('section', { class: 'day' + (isToday ? ' today' : '') },
     h('header', {}, h('h2', {}, cap(d.weekday)), h('span', { class: 'muted' }, fmtDate(d.date))),
@@ -330,6 +345,9 @@ const LS = { shop: 'mf_shop', queue: 'mf_queue' };
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 let shop = lsGet(LS.shop, null);
+let hist = null;   // achats passés, rechargés à chaque ouverture de Courses
+const fmtLong = iso => new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(iso + 'T12:00:00'));
+
 function applyLocal(op) {
   if (!shop) return;
   const key = (op.ingredient || '').trim().toLowerCase();
@@ -368,13 +386,16 @@ async function shopOp(op) {
   } catch (e) { if (e.message !== 'Non connecté') toast('Synchronisation impossible : ' + e.message); }
 }
 let shopRoot = null;
+
 async function viewCourses() {
   shopRoot = h('div', {});
   await flush().catch(() => {});
   try { shop = await api('/shopping'); lsSet(LS.shop, shop); } catch (e) { if (!(e instanceof Offline) || !shop) throw e; }
+  hist = await api('/shopping/history').catch(() => null);   // hors ligne : le cache du service worker répond
   drawShop();
   return shopRoot;
 }
+
 function qtyDialog(it) {
   dialog((dlg, close) => {
     const unit = it.kind === 'g' ? 'g' : it.kind === 'ml' ? 'ml' : 'pièce(s)';
@@ -409,6 +430,15 @@ function itemRow(it) {
       h('button', { onclick: () => { close(); shopOp({ type: 'have', ingredient: it.ingredient }); } }, 'Déjà à la maison'),
       h('button', { onclick: () => { close(); shopOp({ type: 'archive', ingredient: it.ingredient }); } }, 'Retirer de la liste')), h('menu', {}, closeBtn(close, 'Fermer')))) }, '⋯') : null);
 }
+
+function histNodes() {
+  if (!hist || !hist.days.length) return [];
+  return [h('h3', { class: 'aisle' }, 'Achats précédents'),
+    hist.days.map(d => h('div', { class: 'card' },
+      h('strong', {}, cap(fmtLong(d.date))),
+      h('ul', { class: 'ing' }, d.items.map(i => h('li', {}, i.ingredient, ' ', h('span', { class: 'muted small' }, i.text))))))];
+}
+
 function drawShop() {
   if (!shopRoot || !shop) return;
   const q = lsGet(LS.queue, []);
@@ -425,6 +455,7 @@ function drawShop() {
   Object.entries(groups).forEach(([a, items]) => nodes.push(h('h3', { class: 'aisle' }, a), items.map(itemRow)));
   if (by('done').length) nodes.push(h('h3', { class: 'aisle' }, 'Dans le panier'), by('done').map(itemRow));
   if (by('archived').length) nodes.push(h('h3', { class: 'aisle' }, 'Retirés de la liste'), by('archived').map(itemRow));
+  nodes.push(...histNodes());
   put(shopRoot, nodes);
 }
 window.addEventListener('online', () => { flush().then(() => { drawShop(); }); });
@@ -693,7 +724,7 @@ async function setData() {
     h('a', { href: safeUrl(u.url), target: '_blank', rel: 'noopener noreferrer' }, u.tag))); }).catch(() => {});
   return [h('h1', {}, 'Données et compte'),
     h('p', {}, h('a', { class: 'btn', href: '/api/backup', style: 'display:inline-block;text-decoration:none;padding:.7rem 1rem;border:1px solid var(--line);border-radius:8px' }, 'Télécharger une sauvegarde')),
-    h('p', {}, h('button', { onclick: guard(async () => { await post('/logout'); navigator.serviceWorker?.controller?.postMessage('clear'); localStorage.removeItem(LS.shop); localStorage.removeItem(LS.queue); shop = null; showLogin(); }) }, 'Se déconnecter')),
+    h('p', {}, h('button', { onclick: guard(async () => { await post('/logout'); navigator.serviceWorker?.controller?.postMessage('clear'); localStorage.removeItem(LS.shop); localStorage.removeItem(LS.queue); shop = null; hist = null; showLogin(); }) }, 'Se déconnecter')),
     h('h2', { style: 'margin-top:1.4rem' }, 'À propos'),
     h('p', {}, 'Menus de la famille : planning des repas, recettes simplifiées, liste de courses qui suit le planning et stock à la maison. Auto-hébergé, vos données restent chez vous.'),
     a ? h('div', { class: 'card' },

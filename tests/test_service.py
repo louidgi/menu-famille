@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-import json
-from datetime import timedelta
+
 import pytest
-from app import plan_service as PS, shopping as SH, config, recipes as R, ingredients as I
-from app.settings import get_settings, family_eq
+
+from app import ingredients as I
+from app import plan_service as PS
+from app import recipes as R
+from app import shopping as SH
+from app.settings import family_eq, get_settings
 
 
 def rows(conn):
@@ -61,7 +64,7 @@ def test_trop_cher_choisit_moins_cher_et_ne_persiste_pas(conn, rng):
 
 def test_absence_marque_skipped_et_sort_des_courses(conn, rng):
     PS.ensure_plan(conn, 7, rng=rng)
-    need_before, _ = SH.needs(conn)
+    _need_before, _ = SH.needs(conn)
     target = rows(conn)[1]
     PS.skip_meal(conn, target["id"], rng=rng)
     r = conn.execute("SELECT * FROM plan WHERE id=?", (target["id"],)).fetchone()
@@ -174,6 +177,7 @@ def test_get_plan_structure(conn, rng):
 def test_meme_operation_envoyee_en_parallele_n_est_appliquee_qu_une_fois(conn, tmp_path):
     """Reproduit le bug trouvé au test de l'interface : deux requêtes simultanées portant le même op_id."""
     import threading
+
     from app import db
     PS.ensure_plan(conn, 7)
     errors, results = [], []
@@ -238,7 +242,7 @@ def test_migration_jours_charges_vers_creneaux(conn):
     conn.commit()
     s = get_settings(conn)
     assert s["busy_slots"]["2"] == {"lunch": True, "dinner": True} and s["busy_slots"]["0"] == {"lunch": False, "dinner": False}
-    from app.settings import put_settings, busy_set
+    from app.settings import busy_set, put_settings
     put_settings(conn, {"busy_slots": {"2": {"lunch": True, "dinner": False}}})
     assert busy_set(get_settings(conn)) == {(2, "lunch")}
 
@@ -292,3 +296,15 @@ def test_estimation_impossible_sans_assez_d_achats(conn, clock):
 def test_saisie_avec_quantite_en_tete_ne_cree_pas_d_ingredient_bizarre(conn):
     cat = I.Catalog(conn.execute("SELECT * FROM ingredients").fetchall())
     assert I.find_or_create(conn, cat, "10 yaourt") == "yaourt"
+
+
+def test_historique_des_repas_passes(conn, rng, clock):
+    PS.ensure_plan(conn, 7, rng=rng)
+    first = rows(conn)[0]
+    clock.advance(3)
+    p = PS.get_plan(conn, 7, back=14)
+    past = [d for d in p["days"] if d["past"]]
+    assert p["today"] == clock.day.isoformat()
+    assert past and past[0]["entries"][0]["recipe"]["id"] == first["recipe_id"]
+    assert all(not d["free_slots"] and e["cost"] is None for d in past for e in d["entries"])
+    assert p["total_cost"] == PS.get_plan(conn, 7)["total_cost"]      # le passé ne gonfle pas le budget
