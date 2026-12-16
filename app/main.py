@@ -484,6 +484,11 @@ def shopping_ops(body: Ops, conn=db_dep):
     res = SH.apply_ops(conn, body.ops)
     return {**res, "list": SH.compute_list(conn)}
 
+@api.get("/shopping/history")
+def shopping_history(days: int = 60, conn=db_dep):
+    if not 1 <= days <= 400:
+        raise HTTPException(400, "days doit être entre 1 et 400")
+    return SH.history(conn, days)
 
 @api.get("/backup")
 def backup_download(conn=db_dep):

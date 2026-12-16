@@ -213,3 +213,21 @@ def apply_ops(conn, ops: list[dict]) -> dict:
         done += 1
     conn.commit()
     return {"applied": done, "skipped": skipped}
+
+def history(conn, days: int = 60) -> dict:
+    """Achats des jours passés, regroupés par date, du plus récent au plus ancien.
+    Aujourd'hui est exclu : il reste dans le panier de compute_list.
+    Source : table purchases (achats moins annulations). Disponible depuis la migration v3."""
+    today = config.today()
+    rows = conn.execute(
+        "SELECT p.day, p.ingredient, SUM(p.qty) AS q, i.kind FROM purchases p "
+        "JOIN ingredients i ON i.name = p.ingredient "
+        "WHERE p.day >= ? AND p.day < ? GROUP BY p.day, p.ingredient HAVING q > ? "
+        "ORDER BY p.day DESC, p.ingredient",
+        ((today - timedelta(days=days)).isoformat(), today.isoformat(), EPS)).fetchall()
+    by_day: dict[str, list] = {}
+    for r in rows:
+        by_day.setdefault(r["day"], []).append({
+            "ingredient": r["ingredient"], "qty": round(r["q"], 2), "text": R.fmt_qty(r["q"], r["kind"])})
+    return {"today": today.isoformat(),
+            "days": [{"date": d, "items": items} for d, items in by_day.items()]}
