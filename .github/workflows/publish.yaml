@@ -10,6 +10,9 @@ env:
 jobs:
     ci:
         uses: ./.github/workflows/ci.yml
+        secrets:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         permissions:
             contents: read
 
